@@ -252,7 +252,7 @@ export async function loadProposal(referenceNumber: string) {
   return data;
 }
 
-export async function listProposals(limit = 100) {
+export async function listProposals() {
   if (!supabase) {
     const rows: Array<{
       id: string;
@@ -283,15 +283,31 @@ export async function listProposals(limit = 100) {
         // skip corrupt entries
       }
     }
-    return rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, limit);
+    return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
-  const { data, error } = await supabase
-    .from("proposals")
-    .select("id, reference_number, insured_name, created_at")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
-  return data ?? [];
+
+  const all: Array<{
+    id: string;
+    reference_number: string;
+    insured_name: string;
+    created_at: string;
+  }> = [];
+  let from = 0;
+  // Supabase/PostgREST returns at most 1000 rows per request by default.
+  const pageSize = 1000;
+  while (true) {
+    const { data, error } = await supabase
+      .from("proposals")
+      .select("id, reference_number, insured_name, created_at")
+      .order("created_at", { ascending: false })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    if (!data?.length) break;
+    all.push(...data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+  return all;
 }
 
 export async function deleteProposals(ids: string[]) {

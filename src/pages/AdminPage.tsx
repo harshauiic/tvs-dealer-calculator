@@ -56,6 +56,8 @@ type ProposalListItem = {
 type ProposalSortKey = "reference_number" | "created_at";
 type SortDir = "asc" | "desc";
 
+const PROPOSALS_PAGE_SIZE = 25;
+
 function proposalNumberValue(reference: string): number {
   const match = reference.match(/(\d+)\s*$/);
   return match ? Number(match[1]) : Number.NaN;
@@ -79,6 +81,23 @@ function compareProposals(
   return dir === "asc" ? cmp : -cmp;
 }
 
+function visiblePageNumbers(
+  current: number,
+  total: number,
+): Array<number | "..."> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages: Array<number | "..."> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) pages.push("...");
+  for (let page = start; page <= end; page++) pages.push(page);
+  if (end < total - 1) pages.push("...");
+  pages.push(total);
+  return pages;
+}
+
 export default function AdminPage() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [rates, setRates] = useState<RateMasterRow[]>([]);
@@ -89,6 +108,7 @@ export default function AdminPage() {
   );
   const [deletingProposals, setDeletingProposals] = useState(false);
   const [proposalSearch, setProposalSearch] = useState("");
+  const [proposalPage, setProposalPage] = useState(1);
   const [proposalSortKey, setProposalSortKey] =
     useState<ProposalSortKey>("created_at");
   const [proposalSortDir, setProposalSortDir] = useState<SortDir>("desc");
@@ -145,13 +165,16 @@ export default function AdminPage() {
 
   const toggleSelectAllProposals = () => {
     setSelectedProposalIds((prev) => {
-      if (
-        filteredProposals.length > 0 &&
-        filteredProposals.every((p) => prev.has(p.id))
-      ) {
-        return new Set();
+      const next = new Set(prev);
+      const allOnPageSelected =
+        pagedProposals.length > 0 &&
+        pagedProposals.every((p) => next.has(p.id));
+      if (allOnPageSelected) {
+        for (const p of pagedProposals) next.delete(p.id);
+      } else {
+        for (const p of pagedProposals) next.add(p.id);
       }
-      return new Set(filteredProposals.map((p) => p.id));
+      return next;
     });
   };
 
@@ -256,6 +279,33 @@ export default function AdminPage() {
       compareProposals(a, b, proposalSortKey, proposalSortDir),
     );
   }, [proposals, proposalSearch, proposalSortKey, proposalSortDir]);
+
+  const totalProposalPages = Math.max(
+    1,
+    Math.ceil(filteredProposals.length / PROPOSALS_PAGE_SIZE),
+  );
+  const safeProposalPage = Math.min(proposalPage, totalProposalPages);
+  const pagedProposals = useMemo(() => {
+    const start = (safeProposalPage - 1) * PROPOSALS_PAGE_SIZE;
+    return filteredProposals.slice(start, start + PROPOSALS_PAGE_SIZE);
+  }, [filteredProposals, safeProposalPage]);
+  const proposalRangeStart = filteredProposals.length
+    ? (safeProposalPage - 1) * PROPOSALS_PAGE_SIZE + 1
+    : 0;
+  const proposalRangeEnd = Math.min(
+    safeProposalPage * PROPOSALS_PAGE_SIZE,
+    filteredProposals.length,
+  );
+
+  useEffect(() => {
+    setProposalPage(1);
+  }, [proposalSearch, proposalSortKey, proposalSortDir]);
+
+  useEffect(() => {
+    if (proposalPage > totalProposalPages) {
+      setProposalPage(totalProposalPages);
+    }
+  }, [proposalPage, totalProposalPages]);
 
   const toggleProposalSort = (key: ProposalSortKey) => {
     if (proposalSortKey === key) {
@@ -540,7 +590,10 @@ export default function AdminPage() {
               />
             </div>
             <p className="text-xs text-slate-500 pb-2">
-              Showing {filteredProposals.length} of {proposals.length}
+              {filteredProposals.length
+                ? `Showing ${proposalRangeStart}–${proposalRangeEnd} of ${filteredProposals.length}`
+                : "Showing 0"}
+              {proposalSearch.trim() ? ` (filtered from ${proposals.length})` : ""}
             </p>
           </div>
           <table className="w-full text-sm">
@@ -550,11 +603,11 @@ export default function AdminPage() {
                   <input
                     type="checkbox"
                     checked={
-                      filteredProposals.length > 0 &&
-                      filteredProposals.every((p) => selectedProposalIds.has(p.id))
+                      pagedProposals.length > 0 &&
+                      pagedProposals.every((p) => selectedProposalIds.has(p.id))
                     }
                     onChange={toggleSelectAllProposals}
-                    aria-label="Select all proposals"
+                    aria-label="Select all proposals on this page"
                   />
                 </th>
                 <th className="p-2">
@@ -580,7 +633,7 @@ export default function AdminPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredProposals.map((p) => (
+              {pagedProposals.map((p) => (
                 <tr key={p.id} className="border-b">
                   <td className="p-2">
                     <input
@@ -603,7 +656,7 @@ export default function AdminPage() {
                       </Link>
                       <button
                         type="button"
-                        className="btn-secondary text-xs px-2 py-1"
+                        className="btn-secondary text-xs px-2 py-1 disabled:opacity-50"
                         disabled={actionBusyRef === p.reference_number}
                         onClick={() => handleDownloadProposal(p)}
                       >
@@ -620,7 +673,7 @@ export default function AdminPage() {
                       </button>
                       <button
                         type="button"
-                        className="btn-secondary text-xs px-2 py-1"
+                        className="btn-secondary text-xs px-2 py-1 disabled:opacity-50"
                         disabled={actionBusyRef === p.reference_number}
                         onClick={() => handleOpenCopySumInsured(p)}
                       >
@@ -632,7 +685,7 @@ export default function AdminPage() {
                   </td>
                 </tr>
               ))}
-              {!filteredProposals.length && (
+              {!pagedProposals.length && (
                 <tr>
                   <td colSpan={5} className="p-4 text-slate-500">
                     {proposals.length
@@ -643,6 +696,59 @@ export default function AdminPage() {
               )}
             </tbody>
           </table>
+          {totalProposalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <p className="text-xs text-slate-500">
+                Page {safeProposalPage} of {totalProposalPages}
+              </p>
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  className="btn-secondary text-xs px-2 py-1 disabled:opacity-50"
+                  disabled={safeProposalPage <= 1}
+                  onClick={() => setProposalPage((page) => Math.max(1, page - 1))}
+                >
+                  Previous
+                </button>
+                {visiblePageNumbers(safeProposalPage, totalProposalPages).map(
+                  (item, index) =>
+                    item === "..." ? (
+                      <span
+                        key={`ellipsis-${index}`}
+                        className="px-1 text-xs text-slate-400"
+                      >
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        className={`min-w-8 px-2 py-1 rounded-md text-xs font-medium ${
+                          item === safeProposalPage
+                            ? "bg-blue-700 text-white"
+                            : "bg-white border border-slate-300 hover:bg-slate-50 text-slate-800"
+                        }`}
+                        onClick={() => setProposalPage(item)}
+                      >
+                        {item}
+                      </button>
+                    ),
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary text-xs px-2 py-1 disabled:opacity-50"
+                  disabled={safeProposalPage >= totalProposalPages}
+                  onClick={() =>
+                    setProposalPage((page) =>
+                      Math.min(totalProposalPages, page + 1),
+                    )
+                  }
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
