@@ -332,7 +332,7 @@ function PolicyAppendix() {
           ["Neon sign", "Neon sign only."],
           [
             "Stocks",
-            "Stocks means all kinds of vehicles (new vehicles, service vehicles), spares and lubricants stored within the premises.",
+            "Stocks means stock of New Vehicles (Petrol + EV), Service Vehicles (Petrol + EV), EV chargers used inside the premises of showrooms and service centres to charge the New Vehicles and Service Vehicles, Spare Parts, Accessories, Engine Oil & Others.",
           ],
         ] as const
       ).map(([label, value]) => (

@@ -168,8 +168,8 @@ export default function CalculatorPage({ initialInput, initialReference }: Props
   };
 
   const handlePdf = async () => {
-    if (!result || !premiumReady) return;
-    await downloadProposalPdf(input, result, reference || undefined);
+    if (!result || !premiumReady || !reference.trim()) return;
+    await downloadProposalPdf(input, result, reference.trim());
   };
 
   if (loading) return <p className="text-slate-600">Loading calculator data...</p>;
@@ -442,8 +442,13 @@ export default function CalculatorPage({ initialInput, initialReference }: Props
         <button
           type="button"
           className="btn-primary"
-          disabled={!premiumReady}
+          disabled={!premiumReady || !reference.trim()}
           onClick={handlePdf}
+          title={
+            !reference.trim()
+              ? "Save the proposal before downloading"
+              : undefined
+          }
         >
           Download Proposal
         </button>
